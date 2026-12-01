@@ -141,10 +141,14 @@ function parseCSV(text) {
 }
 
 function compute(raw) {
-  const rows = raw.filter((r) => r.code).map((r) => {
-    const s = +r.shares, b = +r.buy_price, p = +String(r.current_price).replace(/,/g, ''), fx = +r.fx_hkd || 1;
+  // Google's CSV export blanks cells that don't match a column's main type (e.g. "QQQ" in a number column),
+  // so rows are keyed on the ticker, which is text in every row.
+  const num = (v) => +String(v || '').replace(/,/g, '');
+  const rows = raw.filter((r) => r.ticker || r.code).map((r) => {
+    const s = num(r.shares), b = num(r.buy_price), p = num(r.current_price), fx = num(r.fx_hkd) || 1;
     const cost = s * b * fx, value = s * p * fx;
-    return {code: r.code, name: r.name, currency: r.currency, shares: s, buy: b, price: p, cost, value, gain: value - cost, ret: cost ? (value - cost) / cost : 0};
+    const code = r.code || (r.ticker || '').split(':').pop().replace(/^0+(?=\d)/, '');
+    return {code, name: r.name, currency: r.currency, shares: s, buy: b, price: p, cost, value, gain: value - cost, ret: cost ? (value - cost) / cost : 0};
   });
   const value = rows.reduce((a, r) => a + r.value, 0), cost = rows.reduce((a, r) => a + r.cost, 0);
   rows.forEach((r) => { r.weight = value ? r.value / value : 0; });
@@ -202,21 +206,49 @@ function render(p) {
   $('total').replaceChildren(tr);
 }
 
+// Way 1: download the sheet as CSV.
+async function viaCSV() {
+  const res = await fetch(CSV_URL + '&t=' + Date.now());
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const text = await res.text();
+  if (text.trim().startsWith('<')) throw new Error('sheet not shared');
+  return parseCSV(text);
+}
+// Way 2: load the sheet as a script (works even where the browser blocks the CSV download).
+function viaScript() {
+  return new Promise((resolve, reject) => {
+    const cb = 'pfSheet' + Date.now();
+    const s = document.createElement('script');
+    const done = () => { clearTimeout(timer); delete window[cb]; s.remove(); };
+    const timer = setTimeout(() => { done(); reject(new Error('timed out')); }, 15000);
+    window[cb] = (d) => {
+      done();
+      if (d.status === 'error') return reject(new Error((d.errors && d.errors[0] && d.errors[0].detailed_message) || 'sheet error'));
+      const head = d.table.cols.map((c) => (c.label || '').trim());
+      resolve(d.table.rows.map((r) => Object.fromEntries(head.map((h, i) => {
+        const c = r.c[i]; return [h, c ? String(c.v ?? c.f ?? '') : ''];
+      }))));
+    };
+    s.onerror = () => { done(); reject(new Error('could not load')); };
+    s.src = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?headers=1&tqx=out:json;responseHandler:${cb}&t=${Date.now()}`;
+    document.head.append(s);
+  });
+}
+
 async function load() {
   const btn = $('refresh'); btn.disabled = true; $('updated').textContent = 'Updating…';
+  let why = '';
   try {
-    const res = await fetch(CSV_URL + '&t=' + Date.now());
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const text = await res.text();
-    if (text.trim().startsWith('<')) throw new Error('not shared');
-    const p = compute(parseCSV(text));
+    let raw;
+    try { raw = await viaCSV(); } catch (e1) { why = e1.message; raw = await viaScript(); }
+    const p = compute(raw);
     if (!p.rows.length || p.rows.some((r) => !isFinite(r.price))) throw new Error('bad data');
     render(p);
     $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-HK', {hour: '2-digit', minute: '2-digit'});
   } catch (e) {
     $('updated').textContent = '';
     const lede = $('lede'); lede.className = 'lede error';
-    lede.textContent = 'Couldn’t read prices from your Google Sheet. Check it is shared as “Anyone with the link: Viewer”, then press Refresh.';
+    lede.textContent = 'Couldn’t read prices from your Google Sheet. Check it is shared as “Anyone with the link: Viewer”, then press Refresh. (Reason: ' + [why, e.message].filter(Boolean).join(' / ') + ')';
   }
   btn.disabled = false;
 }
