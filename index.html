@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HK Stock Portfolio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one centred column — summary, KPI row, two charts, holdings table */
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --fg:#14181f; --muted:#5d6675; --line:#e2e5ea;
+  --accent:#2f5bd3; --good:#13804a; --bad:#c2352b;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#0f1217; --panel:#171b22; --fg:#e8ebf0; --muted:#98a1b0; --line:#2a303a;
+    --accent:#7d9cf0; --good:#4cc283; --bad:#f07468; color-scheme:dark}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--body)}
+.wrap{max-width:1100px;margin:0 auto;padding-block:24px 48px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:flex;flex-direction:column;gap:24px}
+.ticker{min-height:46px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px}
+h1{font-family:var(--display);font-weight:600;font-size:1.9rem;margin:0;text-wrap:balance}
+.lede{margin:6px 0 0;color:var(--muted);max-width:68ch}
+.lede b{color:var(--fg);font-weight:600}
+.status{display:flex;align-items:center;gap:10px;font-size:.8rem;color:var(--muted)}
+button{font:inherit;font-weight:500;color:var(--fg);background:var(--panel);border:1px solid var(--line);
+  border-radius:8px;padding:6px 12px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
+.label{font-size:.72rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.big{font-family:var(--display);font-size:1.55rem;font-weight:500;font-variant-numeric:tabular-nums;margin-top:4px}
+.sub{font-size:.78rem;color:var(--muted);margin-top:2px}
+.good{color:var(--good)} .bad{color:var(--bad)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+h2{font-size:1rem;font-weight:600;margin:0 0 2px}
+.note{font-size:.78rem;color:var(--muted);margin:0 0 14px}
+.bars{display:flex;flex-direction:column;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(90px,120px) 1fr;align-items:center;gap:10px;font-size:.85rem}
+.track{position:relative;height:24px}
+.fill{position:absolute;top:0;bottom:0;border-radius:3px}
+.axis{position:absolute;top:-4px;bottom:-4px;width:1px;background:var(--line)}
+.val{position:absolute;top:50%;transform:translateY(-50%);font-size:.78rem;color:var(--muted);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.88rem}
+th,td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:500}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+tfoot td{font-weight:600;border-bottom:0}
+.foot{font-size:.78rem;color:var(--muted)}
+.error{color:var(--bad)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="ticker">
+    <div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div>
+    <script src="https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js" async>
+    {"symbols":[
+      {"proName":"HKEX:941","title":"China Mobile"},
+      {"proName":"HKEX:3988","title":"Bank of China"},
+      {"proName":"HKEX:6","title":"Power Assets"},
+      {"proName":"HKEX:883","title":"CNOOC"},
+      {"proName":"HKEX:2836","title":"India ETF"},
+      {"proName":"NASDAQ:QQQ","title":"QQQ"},
+      {"proName":"FX_IDC:USDHKD","title":"USD/HKD"}],
+     "showSymbolLogo":true,"isTransparent":true,"displayMode":"adaptive","colorTheme":"light","locale":"en"}
+    </script></div>
+  </div>
+
+  <header>
+    <div>
+      <h1>HK Stock Portfolio</h1>
+      <p class="lede" id="lede">Loading prices…</p>
+    </div>
+    <div class="status"><span id="updated">—</span><button id="refresh" type="button">Refresh</button></div>
+  </header>
+
+  <section class="tiles">
+    <div class="card"><div class="label">Market value</div><div class="big" id="t-value">—</div><div class="sub">HK$, at latest prices</div></div>
+    <div class="card"><div class="label">Cost basis</div><div class="big" id="t-cost">—</div><div class="sub">Shares × buy price, HK$</div></div>
+    <div class="card"><div class="label">Unrealised gain / loss</div><div class="big" id="t-gain">—</div><div class="sub">Market value − cost</div></div>
+    <div class="card"><div class="label">Total return</div><div class="big" id="t-pct">—</div><div class="sub">Gain ÷ cost</div></div>
+  </section>
+
+  <section class="charts">
+    <div class="card"><h2>Gain / loss by holding</h2><p class="note">HK$</p><div class="bars" id="c-gain"></div></div>
+    <div class="card"><h2>Allocation</h2><p class="note">Share of market value</p><div class="bars" id="c-alloc"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Holdings</h2>
+    <p class="note">Prices in each listing’s currency; cost, value and gain in HK$.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Code</th><th>Name</th><th>Shares</th><th>Buy price</th><th>Current</th><th>Cost</th><th>Value</th><th>Gain / loss</th><th>Return</th><th>Weight</th></tr></thead>
+        <tbody id="rows"></tbody>
+        <tfoot id="total"></tfoot>
+      </table>
+    </div>
+  </section>
+
+  <p class="foot">Prices come from Google Finance through your Google Sheet and can be delayed up to about 20 minutes. The page refreshes every 5 minutes. To change holdings, edit the sheet.</p>
+</div>
+
+<script>
+// Your Google Sheet. It must be shared as "Anyone with the link: Viewer".
+const SHEET_ID = '1TuP3kn5fmv9QL0tHQbPd3EwxEcOcCniRiNCphW9sU_4';
+const CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`;
+const REFRESH_MS = 5 * 60 * 1000;
+
+const money = new Intl.NumberFormat('en-HK', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const hk = (v) => (v < 0 ? '−' : '') + 'HK$' + money.format(Math.abs(v));
+const signed = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + 'HK$' + money.format(Math.abs(v));
+const pct = (v, d = 2) => (v > 0 ? '+' : v < 0 ? '−' : '') + (Math.abs(v) * 100).toFixed(d) + '%';
+const share = (v) => (v * 100).toFixed(1) + '%';
+const px = (v, cur) => (cur === 'USD' ? 'US$' : '') + v.toFixed(Math.min(3, Math.max(2, (String(v).split('.')[1] || '').length)));
+const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '';
+const $ = (id) => document.getElementById(id);
+
+function parseCSV(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const [head, ...body] = rows.filter((r) => r.some((c) => c.trim()));
+  return body.map((r) => Object.fromEntries(head.map((h, i) => [h.trim(), (r[i] || '').trim()])));
+}
+
+function compute(raw) {
+  const rows = raw.filter((r) => r.code).map((r) => {
+    const s = +r.shares, b = +r.buy_price, p = +String(r.current_price).replace(/,/g, ''), fx = +r.fx_hkd || 1;
+    const cost = s * b * fx, value = s * p * fx;
+    return {code: r.code, name: r.name, currency: r.currency, shares: s, buy: b, price: p, cost, value, gain: value - cost, ret: cost ? (value - cost) / cost : 0};
+  });
+  const value = rows.reduce((a, r) => a + r.value, 0), cost = rows.reduce((a, r) => a + r.cost, 0);
+  rows.forEach((r) => { r.weight = value ? r.value / value : 0; });
+  rows.sort((a, b) => b.value - a.value);
+  return {rows, value, cost, gain: value - cost, ret: cost ? (value - cost) / cost : 0};
+}
+
+function setText(id, text, cls) { const el = $(id); el.textContent = text; el.className = el.className.replace(/\b(good|bad)\b/g, '').trim() + (cls ? ' ' + cls : ''); }
+
+function bars(el, rows, get, fmt, color) {
+  const vals = rows.map(get), lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), span = (hi - lo) || 1;
+  // reserve 30% for value labels on each side that has bars
+  const padL = lo < 0 ? 30 : 0, padR = hi > 0 ? 30 : 0, scale = (100 - padL - padR) / span;
+  const x = (v) => padL + (v - lo) * scale;
+  el.replaceChildren(...rows.map((r) => {
+    const v = get(r), a = x(0), b = x(v);
+    const line = document.createElement('div'); line.className = 'bar'; line.title = `${r.name}: ${fmt(v)}`;
+    const name = document.createElement('span'); name.textContent = r.name;
+    const track = document.createElement('div'); track.className = 'track';
+    const axis = document.createElement('div'); axis.className = 'axis'; axis.style.left = a + '%';
+    const fill = document.createElement('div'); fill.className = 'fill';
+    fill.style.left = Math.min(a, b) + '%'; fill.style.width = Math.max(0.4, Math.abs(b - a)) + '%'; fill.style.background = color(v);
+    const lab = document.createElement('span'); lab.className = 'val'; lab.textContent = fmt(v);
+    if (v < 0) lab.style.right = (100 - b + 1.5) + '%'; else lab.style.left = (b + 1.5) + '%';
+    track.append(axis, fill, lab); line.append(name, track); return line;
+  }));
+}
+
+function render(p) {
+  setText('t-value', hk(p.value)); setText('t-cost', hk(p.cost));
+  setText('t-gain', signed(p.gain), tone(p.gain)); setText('t-pct', pct(p.ret), tone(p.ret));
+  const best = p.rows.reduce((a, r) => r.gain > a.gain ? r : a), worst = p.rows.reduce((a, r) => r.gain < a.gain ? r : a);
+  const top = p.rows[0];
+  const lede = $('lede'); lede.className = 'lede'; lede.replaceChildren();
+  const b = (t, cls) => { const e = document.createElement('b'); e.textContent = t; if (cls) e.className = cls; return e; };
+  lede.append('Your holdings are worth ', b(hk(p.value)), ' against ', b(hk(p.cost)), ' paid, an unrealised ', b(signed(p.gain), tone(p.gain)),
+    ` (${pct(p.ret)}). `, b(best.name), ' is the biggest winner and ', b(worst.name), ' the biggest drag. ', b(top.name), ` is ${share(top.weight)} of the portfolio.`);
+
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n);
+  bars($('c-gain'), p.rows.slice().sort((a, b) => b.gain - a.gain), (r) => r.gain, signed, (v) => v >= 0 ? css('--good') : css('--bad'));
+  bars($('c-alloc'), p.rows, (r) => r.weight, share, () => css('--accent'));
+
+  $('rows').replaceChildren(...p.rows.map((r) => {
+    const tr = document.createElement('tr');
+    [[r.code], [r.name], [r.shares.toLocaleString('en-HK', {maximumFractionDigits: 4})], [px(r.buy, r.currency)], [px(r.price, r.currency)], [hk(r.cost)], [hk(r.value)],
+     [signed(r.gain), tone(r.gain)], [pct(r.ret), tone(r.ret)], [share(r.weight)]].forEach(([t, cls]) => {
+      const td = document.createElement('td'); td.textContent = t; if (cls) td.className = cls; tr.append(td);
+    });
+    return tr;
+  }));
+  const tr = document.createElement('tr');
+  [['Total'], [''], [''], [''], [''], [hk(p.cost)], [hk(p.value)], [signed(p.gain), tone(p.gain)], [pct(p.ret), tone(p.ret)], ['100.0%']].forEach(([t, cls]) => {
+    const td = document.createElement('td'); td.textContent = t; if (cls) td.className = cls; tr.append(td);
+  });
+  $('total').replaceChildren(tr);
+}
+
+async function load() {
+  const btn = $('refresh'); btn.disabled = true; $('updated').textContent = 'Updating…';
+  try {
+    const res = await fetch(CSV_URL + '&t=' + Date.now());
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    if (text.trim().startsWith('<')) throw new Error('not shared');
+    const p = compute(parseCSV(text));
+    if (!p.rows.length || p.rows.some((r) => !isFinite(r.price))) throw new Error('bad data');
+    render(p);
+    $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-HK', {hour: '2-digit', minute: '2-digit'});
+  } catch (e) {
+    $('updated').textContent = '';
+    const lede = $('lede'); lede.className = 'lede error';
+    lede.textContent = 'Couldn’t read prices from your Google Sheet. Check it is shared as “Anyone with the link: Viewer”, then press Refresh.';
+  }
+  btn.disabled = false;
+}
+$('refresh').addEventListener('click', load);
+load();
+setInterval(load, REFRESH_MS);
+</script>
+</body>
+</html>
